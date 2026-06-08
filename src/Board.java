@@ -1,3 +1,6 @@
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Class for the board in checkers.
  * 
@@ -158,6 +161,10 @@ public class Board {
 
         // Check for jump move 
         if (Math.abs(startX - endX) == 2 && Math.abs(startY - endY) == 2) {
+            // Non-kings must jump in their forward direction
+            if (!piece.isKing() && (endX - startX) != 2 * direction) {
+                return false;
+            }
             int jumpedX = (startX + endX) / 2;
             int jumpedY = (startY + endY) / 2;
             Piece jumpedPiece = board[jumpedX][jumpedY];
@@ -379,5 +386,32 @@ public class Board {
     public int getBlackKings() {
         return blackKings;
     }
-    
+
+    /**
+     * Returns all valid moves for the given player as {startRow, startCol, endRow, endCol}.
+     * @param isRed True for the red player, false for black.
+     * @return List of valid moves.
+     */
+    public List<int[]> getValidMoves(boolean isRed) {
+        List<int[]> moves = new ArrayList<>();
+        int[] deltas = {-2, -1, 1, 2};
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                Piece piece = board[row][col];
+                if (piece == null || piece.isRed() != isRed) continue;
+                for (int dr : deltas) {
+                    for (int dc : deltas) {
+                        if (Math.abs(dr) != Math.abs(dc)) continue; // must be diagonal
+                        int endRow = row + dr;
+                        int endCol = col + dc;
+                        if (isValidMove(row, col, endRow, endCol, isRed)) {
+                            moves.add(new int[]{row, col, endRow, endCol});
+                        }
+                    }
+                }
+            }
+        }
+        return moves;
+    }
+
 }

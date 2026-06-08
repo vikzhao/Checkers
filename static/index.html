@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vicky's Checkers Demo</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: #0f0f1a;
+  color: #e8e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+  gap: 16px;
+}
+
+h1 {
+  font-size: 2rem;
+  letter-spacing: 3px;
+  font-weight: 300;
+  color: #d4af7a;
+}
+
+/* ── Status bar ─────────────────────────────────────────────────────── */
+#status {
+  font-size: 1rem;
+  padding: 8px 24px;
+  background: #1c1c2e;
+  border: 1px solid #2e2e4a;
+  border-radius: 999px;
+  min-width: 260px;
+  text-align: center;
+  transition: color 0.3s;
+}
+#status.human-turn { color: #a0a0b0; }
+#status.ai-turn    { color: #e06060; }
+#status.game-over  { color: #60d060; font-weight: 600; }
+
+/* ── Score row ──────────────────────────────────────────────────────── */
+#scores {
+  display: flex;
+  gap: 16px;
+}
+.score-box {
+  background: #1c1c2e;
+  border: 1px solid #2e2e4a;
+  border-radius: 12px;
+  padding: 10px 24px;
+  text-align: center;
+  min-width: 120px;
+}
+.score-box .label { font-size: 0.75rem; opacity: 0.6; margin-bottom: 2px; }
+.score-box .count { font-size: 1.6rem; font-weight: 700; }
+.score-box.red-box .count  { color: #e05050; }
+.score-box.black-box .count { color: #a0a0c0; }
+
+/* ── Board ──────────────────────────────────────────────────────────── */
+#board-container {
+  position: relative;
+  line-height: 0;
+}
+
+#board {
+  display: grid;
+  grid-template-columns: repeat(8, 72px);
+  grid-template-rows:    repeat(8, 72px);
+  border: 3px solid #6b4a28;
+  border-radius: 4px;
+  box-shadow: 0 12px 48px rgba(0,0,0,0.7);
+  user-select: none;
+}
+
+/* ── Cells ──────────────────────────────────────────────────────────── */
+.cell {
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  cursor: default;
+  transition: background 0.12s;
+}
+.cell.light { background: #f0d9b5; }
+.cell.dark  { background: #b58863; }
+
+/* Selected source square */
+.cell.selected { background: #d4d063 !important; }
+
+/* Valid move target — green dot overlay */
+.cell.valid-target { cursor: pointer; }
+.cell.valid-target::after {
+  content: '';
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(20, 160, 20, 0.45);
+  pointer-events: none;
+  z-index: 3;
+}
+/* If target square has a piece (jump) show ring instead of dot */
+.cell.valid-target.has-piece::after {
+  width: 64px;
+  height: 64px;
+  background: transparent;
+  border: 4px solid rgba(20, 160, 20, 0.7);
+}
+
+/* Drag hover highlight */
+.cell.drop-hover { background: #90c060 !important; }
+
+/* ── Pieces ─────────────────────────────────────────────────────────── */
+.piece {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  line-height: 1;
+  position: relative;
+  z-index: 2;
+  transition: transform 0.1s, box-shadow 0.1s;
+  cursor: default;
+}
+.piece.red {
+  background: radial-gradient(circle at 38% 32%, #ff8080, #b01010);
+  border: 3px solid #7a0a0a;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.5), inset 0 2px 4px rgba(255,200,200,0.3);
+}
+.piece.black {
+  background: radial-gradient(circle at 38% 32%, #606080, #18181c);
+  border: 3px solid #08080c;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.6), inset 0 2px 4px rgba(200,200,255,0.1);
+}
+.piece.movable {
+  cursor: grab;
+}
+.piece.movable:hover {
+  transform: scale(1.06);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.6), 0 0 0 3px rgba(220,200,60,0.6);
+}
+
+/* Floating drag clone */
+.piece.dragging {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1000;
+  cursor: grabbing;
+  transform: scale(1.15);
+  box-shadow: 0 12px 32px rgba(0,0,0,0.7);
+  transition: none;
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────── */
+#reset-btn {
+  padding: 10px 36px;
+  font-size: 0.95rem;
+  background: #2e2e4a;
+  color: #d4af7a;
+  border: 1px solid #4e4e6a;
+  border-radius: 999px;
+  cursor: pointer;
+  letter-spacing: 1px;
+  transition: background 0.2s, border-color 0.2s;
+}
+#reset-btn:hover { background: #3e3e5a; border-color: #d4af7a; }
+
+/* ── Game-over overlay ──────────────────────────────────────────────── */
+#overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.75);
+  align-items: center;
+  justify-content: center;
+  z-index: 500;
+}
+#overlay.visible { display: flex; }
+#modal {
+  background: #1c1c2e;
+  border: 1px solid #4e4e6a;
+  border-radius: 20px;
+  padding: 48px 64px;
+  text-align: center;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.8);
+}
+#modal h2 { font-size: 2.2rem; margin-bottom: 8px; }
+#modal p  { opacity: 0.6; margin-bottom: 28px; }
+#modal button {
+  padding: 12px 36px;
+  font-size: 1rem;
+  background: #3a7a3a;
+  color: #e0ffe0;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+#modal button:hover { background: #4a9a4a; }
+
+/* ── Instructions modal ─────────────────────────────────────────────── */
+#info-btn {
+  padding: 7px 22px;
+  font-size: 0.85rem;
+  background: transparent;
+  color: #a0a0c0;
+  border: 1px solid #3e3e5a;
+  border-radius: 999px;
+  cursor: pointer;
+  letter-spacing: 0.5px;
+  transition: color 0.2s, border-color 0.2s;
+}
+#info-btn:hover { color: #d4af7a; border-color: #d4af7a; }
+
+#info-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.78);
+  align-items: center;
+  justify-content: center;
+  z-index: 600;
+  padding: 24px;
+}
+#info-overlay.visible { display: flex; }
+
+#info-modal {
+  background: #1c1c2e;
+  border: 1px solid #4e4e6a;
+  border-radius: 20px;
+  padding: 40px 48px;
+  max-width: 580px;
+  width: 100%;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.85);
+  position: relative;
+  overflow-y: auto;
+  max-height: 90vh;
+}
+#info-modal h2 {
+  font-size: 1.5rem;
+  color: #d4af7a;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#info-modal h3 {
+  font-size: 1rem;
+  color: #a0c8ff;
+  margin: 22px 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-weight: 600;
+}
+#info-modal p, #info-modal li {
+  font-size: 0.92rem;
+  line-height: 1.65;
+  color: #c0c0d8;
+}
+#info-modal ul {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#info-modal .divider {
+  border: none;
+  border-top: 1px solid #2e2e4a;
+  margin: 24px 0 0;
+}
+#info-close {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  background: none;
+  border: none;
+  color: #6060a0;
+  font-size: 1.4rem;
+  cursor: pointer;
+  line-height: 1;
+  transition: color 0.2s;
+}
+#info-close:hover { color: #d4af7a; }
+</style>
+</head>
+<body>
+
+<h1>♟ Vicky's Checkers Demo</h1>
+<button id="info-btn" onclick="document.getElementById('info-overlay').classList.add('visible')">ℹ How to Play &amp; About</button>
+
+<div id="status" class="human-turn">Loading…</div>
+
+<div id="scores">
+  <div class="score-box red-box">
+    <div class="label">🔴 Red captures</div>
+    <div class="count" id="red-captures">0</div>
+  </div>
+  <div class="score-box black-box">
+    <div class="label">⚫ Black captures</div>
+    <div class="count" id="black-captures">0</div>
+  </div>
+</div>
+
+<div id="board-container">
+  <div id="board"></div>
+</div>
+
+<button id="reset-btn" onclick="resetGame()">New Game</button>
+
+<!-- ── Instructions modal ─────────────────────────────────────────── -->
+<div id="info-overlay">
+  <div id="info-modal">
+    <button id="info-close" onclick="document.getElementById('info-overlay').classList.remove('visible')" aria-label="Close">✕</button>
+
+    <h2>♟ How to Play Checkers</h2>
+    <p>You play as <strong>Black</strong> (bottom of the board). The AI controls <strong>Red</strong> (top) and moves automatically after each of your turns.</p>
+
+    <h3>Basic Rules</h3>
+    <ul>
+      <li>Pieces move <strong>diagonally forward</strong> one square at a time, only onto dark squares.</li>
+      <li>To capture an opponent's piece, <strong>jump over it</strong> diagonally into the empty square behind it. Captures are mandatory if available.</li>
+      <li>If you can keep jumping in the same turn, you must — chain jumps are automatic.</li>
+      <li>Reach the far end of the board to become a <strong>King ♛</strong>, which can move and jump in any diagonal direction.</li>
+      <li>Win by capturing all of your opponent's pieces.</li>
+    </ul>
+
+    <h3>Controls</h3>
+    <ul>
+      <li><strong>Click</strong> a black piece to select it — valid moves light up in green.</li>
+      <li><strong>Drag &amp; drop</strong> a piece directly onto a highlighted square.</li>
+      <li>Hit <em>New Game</em> to reset at any time.</li>
+    </ul>
+
+    <hr class="divider">
+
+    <h2 style="margin-top:24px;">🤖 About this Project</h2>
+    <p>This is a college project by <strong>Vicky Zhao</strong> exploring AI game-playing agents for Checkers. The codebase has two main AI components:</p>
+
+    <h3>Alpha-Beta Player (your opponent)</h3>
+    <p>The AI you play against uses <strong>minimax search with alpha-beta pruning</strong> — a classic game-tree algorithm that looks several moves ahead (depth 5) and picks the move that minimises your best possible response. It weighs piece counts, king values, mobility, and capture threats to evaluate board positions.</p>
+
+    <h3>Reinforcement Learning Player</h3>
+    <p>A second agent (<code>RLPlayer</code>) learns to play by repeatedly playing games against the Alpha-Beta player and updating a <strong>Q-table</strong> — a lookup from (board state, move) pairs to expected future rewards. Over training sessions the agent improves through:</p>
+    <ul>
+      <li><strong>Exploration vs. exploitation</strong> — controlled by an epsilon value that starts high (random moves) and decays toward 0.05 so the agent gradually relies more on what it has learned.</li>
+      <li><strong>Reward shaping</strong> — positive rewards for captures and king promotions, negative rewards for losses and stalemates caused by repetitive play.</li>
+      <li><strong>Persistence</strong> — the Q-table and epsilon value are saved to <code>qtable.csv</code> and <code>epsilon.txt</code> so training can be resumed across sessions.</li>
+    </ul>
+  </div>
+</div>
+
+<div id="overlay">
+  <div id="modal">
+    <h2 id="modal-title"></h2>
+    <p id="modal-sub"></p>
+    <button onclick="resetGame()">Play Again</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+// ── State ──────────────────────────────────────────────────────────────────
+let gameState     = null;
+let selectedCell  = null;        // {row, col} of the selected black piece
+let validTargets  = new Set();   // Set of "row,col" strings for valid move targets
+let movesFromSelected = [];      // [{startRow,startCol,endRow,endCol}] for selected piece
+
+// Drag state
+let dragSource    = null;        // {row, col}
+let dragClone     = null;        // DOM node
+
+// ── API helpers ────────────────────────────────────────────────────────────
+async function fetchState() {
+  const r = await fetch('/api/state');
+  gameState = await r.json();
+  render();
+}
+
+async function postMove(startX, startY, endX, endY) {
+  const r = await fetch('/api/move', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ startX, startY, endX, endY })
+  });
+  if (!r.ok) return false;
+  gameState = await r.json();
+  return true;
+}
+
+async function resetGame() {
+  clearSelection();
+  document.getElementById('overlay').classList.remove('visible');
+  const r = await fetch('/api/reset', { method: 'POST' });
+  gameState = await r.json();
+  render();
+}
+
+// ── Selection helpers ──────────────────────────────────────────────────────
+function clearSelection() {
+  selectedCell = null;
+  validTargets = new Set();
+  movesFromSelected = [];
+}
+
+function selectPiece(row, col) {
+  const allMoves = gameState.validMoves || [];
+  movesFromSelected = allMoves.filter(m => m[0] === row && m[1] === col);
+  if (movesFromSelected.length === 0) return false;
+  selectedCell = { row, col };
+  validTargets = new Set(movesFromSelected.map(m => `${m[2]},${m[3]}`));
+  return true;
+}
+
+// ── Cell click handler ─────────────────────────────────────────────────────
+function onCellClick(row, col) {
+  if (!gameState || gameState.isRedTurn || gameState.gameOver) return;
+
+  const targetKey = `${row},${col}`;
+  const piece = gameState.board[row][col];
+
+  // Clicking a valid move destination
+  if (selectedCell && validTargets.has(targetKey)) {
+    submitMove(selectedCell.row, selectedCell.col, row, col);
+    return;
+  }
+
+  // Clicking own (black) piece
+  if (piece && !piece.isRed) {
+    clearSelection();
+    selectPiece(row, col);
+    render();
+    return;
+  }
+
+  // Anything else → deselect
+  clearSelection();
+  render();
+}
+
+async function submitMove(startRow, startCol, endRow, endCol) {
+  clearSelection();
+  render(); // optimistic clear
+  const ok = await postMove(startRow, startCol, endRow, endCol);
+  if (!ok) fetchState(); // re-sync on error
+  else render();
+}
+
+// ── Drag and drop ──────────────────────────────────────────────────────────
+function startDrag(e, row, col) {
+  e.preventDefault();
+  if (!selectPiece(row, col)) return;
+  dragSource = { row, col };
+
+  // Create floating clone
+  const srcEl = e.currentTarget;
+  dragClone = srcEl.cloneNode(true);
+  dragClone.classList.add('dragging');
+  dragClone.style.width  = '58px';
+  dragClone.style.height = '58px';
+  positionClone(e.clientX, e.clientY);
+  document.body.appendChild(dragClone);
+
+  render(); // highlights valid targets
+
+  window.addEventListener('mousemove', onDragMove);
+  window.addEventListener('mouseup',   onDragEnd);
+}
+
+function positionClone(x, y) {
+  if (!dragClone) return;
+  dragClone.style.left = (x - 29) + 'px';
+  dragClone.style.top  = (y - 29) + 'px';
+}
+
+function onDragMove(e) {
+  positionClone(e.clientX, e.clientY);
+  // Hover highlight
+  document.querySelectorAll('.drop-hover').forEach(el => el.classList.remove('drop-hover'));
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const cell  = under && under.closest('.cell');
+  if (cell) cell.classList.add('drop-hover');
+}
+
+function onDragEnd(e) {
+  window.removeEventListener('mousemove', onDragMove);
+  window.removeEventListener('mouseup',   onDragEnd);
+  document.querySelectorAll('.drop-hover').forEach(el => el.classList.remove('drop-hover'));
+
+  if (dragClone) { dragClone.remove(); dragClone = null; }
+
+  if (!dragSource) return;
+
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const cell  = under && under.closest('.cell');
+  const src   = dragSource;
+  dragSource  = null;
+
+  if (cell) {
+    const endRow = parseInt(cell.dataset.row);
+    const endCol = parseInt(cell.dataset.col);
+    if (validTargets.has(`${endRow},${endCol}`)) {
+      submitMove(src.row, src.col, endRow, endCol);
+      return;
+    }
+  }
+
+  clearSelection();
+  render();
+}
+
+// ── Render ─────────────────────────────────────────────────────────────────
+function render() {
+  if (!gameState) return;
+
+  // Status bar
+  const statusEl = document.getElementById('status');
+  statusEl.className = '';
+  if (gameState.gameOver) {
+    statusEl.textContent = `${gameState.winner} wins!`;
+    statusEl.classList.add('game-over');
+    document.getElementById('modal-title').textContent = `${gameState.winner} wins!`;
+    document.getElementById('modal-sub').textContent =
+      gameState.winner === 'Black' ? 'You beat the AI!' : 'The AI won this round.';
+    document.getElementById('overlay').classList.add('visible');
+  } else if (gameState.isRedTurn) {
+    statusEl.textContent = 'AI is thinking… (Red 🔴)';
+    statusEl.classList.add('ai-turn');
+  } else {
+    statusEl.textContent = selectedCell
+      ? 'Click a highlighted square to move'
+      : 'Your turn — pick a black piece (⚫)';
+    statusEl.classList.add('human-turn');
+  }
+
+  document.getElementById('red-captures').textContent   = gameState.redCaptures;
+  document.getElementById('black-captures').textContent = gameState.blackCaptures;
+
+  // Board cells
+  const boardEl = document.getElementById('board');
+  boardEl.innerHTML = '';
+
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 8; col++) {
+      const isDark    = (row + col) % 2 === 1;
+      const isSelected = selectedCell && selectedCell.row === row && selectedCell.col === col;
+      const isTarget   = validTargets.has(`${row},${col}`);
+      const piece      = gameState.board[row][col];
+
+      const cellEl = document.createElement('div');
+      cellEl.className = `cell ${isDark ? 'dark' : 'light'}`;
+      cellEl.dataset.row = row;
+      cellEl.dataset.col = col;
+
+      if (isSelected)         cellEl.classList.add('selected');
+      if (isTarget)           cellEl.classList.add('valid-target');
+      if (isTarget && piece)  cellEl.classList.add('has-piece');
+
+      if (piece) {
+        const pieceEl = document.createElement('div');
+        pieceEl.className = `piece ${piece.isRed ? 'red' : 'black'}`;
+        pieceEl.textContent = piece.isKing ? '♛' : '';
+
+        const humanCanMove = !piece.isRed && !gameState.isRedTurn && !gameState.gameOver;
+        if (humanCanMove) {
+          pieceEl.classList.add('movable');
+          pieceEl.addEventListener('mousedown', e => startDrag(e, row, col));
+        }
+        cellEl.appendChild(pieceEl);
+      }
+
+      cellEl.addEventListener('click', () => onCellClick(row, col));
+      boardEl.appendChild(cellEl);
+    }
+  }
+}
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+fetchState();
+</script>
+</body>
+</html>
